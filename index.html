@@ -554,17 +554,17 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
    {const z=()=>{const v=gl.getZoom();glEl.classList.toggle('lowz',v<13);glEl.classList.toggle('lowz2',v<13);};gl.on('zoom',z);z();}
    gl.getCanvas().addEventListener('mouseleave',()=>{if(tipP){tipP.remove();tipP=null;}});
    // Tu posición (la brújula sigue funcionando igual; aquí solo se dibuja el punto)
-   // Brújula: alejar desde donde estás y luego acercar a tu posición
+   // Brújula: alejar desde donde estás y luego acercar a tu posición (también fuera de Ámsterdam)
    const goMe=()=>{const p=window.myPos;if(!p)return;const to=[p[1],p[0]],z0=gl.getZoom(),zOut=Math.max(11.5,Math.min(z0-2.5,12.5));
      gl.stop();gl.easeTo({zoom:zOut,duration:z0>zOut+.3?700:250,easing:t=>t*(2-t)});
-     gl.once('moveend',()=>gl.flyTo({center:to,zoom:16,speed:.9,curve:1.2,essential:true}));};
+     gl.once('moveend',()=>gl.flyTo({center:to,zoom:16,speed:.9,curve:1.2,maxDuration:3500,essential:true}));};
    document.getElementById('compass').addEventListener('click',e=>{if(!on||!gl)return;const lb=document.getElementById('locate'),p=window.myPos;
-     if(lb.classList.contains('on')&&p&&L.latLng(p).distanceTo([52.3728,4.8936])<30000&&!gl.getBounds().contains([p[1],p[0]])){e.stopImmediatePropagation();goMe();}},true);
+     if(lb.classList.contains('on')&&p&&!gl.getBounds().contains([p[1],p[0]])){e.stopImmediatePropagation();goMe();}},true);
    // Mismo icono que en el plano dibujado (el porro con humo y el cono de orientación), copiado del marcador de Leaflet
    setInterval(()=>{if(!on||!gl)return;const p=window.myPos,lme=document.querySelector('#map .me');
      if(p){if(!meMk){const el=document.createElement('div');el.className='me';el.innerHTML=lme?lme.innerHTML:'<div class="dot"></div>';
          meMk=new maplibregl.Marker({element:el}).setLngLat([p[1],p[0]]).addTo(gl);el.style.zIndex='3000';
-         if(L.latLng(p).distanceTo([52.3728,4.8936])<30000)goMe();}
+         goMe();}
        else meMk.setLngLat([p[1],p[0]]);
        const el=meMk.getElement();if(lme&&!el.querySelector('.cone')&&lme.querySelector('.cone'))el.innerHTML=lme.innerHTML;
        const lc=lme&&lme.querySelector('.cone'),gc=el.querySelector('.cone');if(lc&&gc){gc.style.transform=lc.style.transform;gc.style.display=lc.style.display;}}
