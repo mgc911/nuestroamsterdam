@@ -198,7 +198,6 @@ path.leaflet-interactive:focus{outline:none}
 #gl .gl-mk.ni{cursor:default;pointer-events:none}
 #gl .gl-mk .leaflet-tooltip{position:absolute;pointer-events:none}
 #gl.lowz2 .rld-lbl{display:none}
-#gl .gl-me{width:18px;height:18px;border-radius:50%;background:#2b7de9;border:3px solid #fff;box-shadow:0 0 0 6px rgba(43,125,233,.25),0 1px 4px rgba(0,0,0,.4)}
 #gl .maplibregl-ctrl-group{background:var(--panel)}
 #gl .maplibregl-ctrl-attrib{font-size:10.5px}
 </style>
@@ -552,11 +551,15 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
    {const z=()=>{const v=gl.getZoom();glEl.classList.toggle('lowz',v<13);glEl.classList.toggle('lowz2',v<13);};gl.on('zoom',z);z();}
    gl.getCanvas().addEventListener('mouseleave',()=>{if(tipP){tipP.remove();tipP=null;}});
    // Tu posición (la brújula sigue funcionando igual; aquí solo se dibuja el punto)
-   setInterval(()=>{if(!on||!gl)return;const p=window.myPos;
-     if(p){if(!meMk){const el=document.createElement('div');el.className='gl-me';meMk=new maplibregl.Marker({element:el}).setLngLat([p[1],p[0]]).addTo(gl);
+   // Mismo icono que en el plano dibujado (el porro con humo y el cono de orientación), copiado del marcador de Leaflet
+   setInterval(()=>{if(!on||!gl)return;const p=window.myPos,lme=document.querySelector('#map .me');
+     if(p){if(!meMk){const el=document.createElement('div');el.className='me';el.innerHTML=lme?lme.innerHTML:'<div class="dot"></div>';
+         meMk=new maplibregl.Marker({element:el}).setLngLat([p[1],p[0]]).addTo(gl);el.style.zIndex='3000';
          if(L.latLng(p).distanceTo([52.3728,4.8936])<30000)gl.flyTo({center:[p[1],p[0]],zoom:Math.max(gl.getZoom(),14)});}
-       else meMk.setLngLat([p[1],p[0]]);}
-     else if(meMk){meMk.remove();meMk=null;}},1000);}
+       else meMk.setLngLat([p[1],p[0]]);
+       const el=meMk.getElement();if(lme&&!el.querySelector('.cone')&&lme.querySelector('.cone'))el.innerHTML=lme.innerHTML;
+       const lc=lme&&lme.querySelector('.cone'),gc=el.querySelector('.cone');if(lc&&gc){gc.style.transform=lc.style.transform;gc.style.display=lc.style.display;}}
+     else if(meMk){meMk.remove();meMk=null;}},250);}
 
  async function start(){try{await load();}catch(e){alertless('No se ha podido cargar el mapa. Se muestra el plano dibujado.');return;}
    init();const c=map.getCenter();glEl.hidden=false;wrap.classList.add('gl-on');gl.resize();gl.jumpTo({center:[c.lng,c.lat],zoom:map.getZoom()-1});on=true;}
