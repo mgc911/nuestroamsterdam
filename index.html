@@ -203,6 +203,8 @@ path.leaflet-interactive:focus{outline:none}
 .geo-toast .geo-x{flex:none;align-self:flex-start;margin:-6px -8px 0 2px;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:rgba(122,75,0,.12);color:#4a2f00;font:500 24px/1 var(--sans);cursor:pointer;display:grid;place-items:center}
 .geo-toast .geo-x:hover{background:rgba(122,75,0,.22)}
 .geo-toast .geo-x:focus-visible{outline:3px solid #2b7de9;outline-offset:2px}
+#gl .scale-walk{float:left;margin:0 0 12px 6px;align-self:flex-end}
+#gl .maplibregl-ctrl-scale.scale-toggle[aria-pressed=true]{border-color:#2b7de9;color:#2b7de9}
 </style>
 </head>
 <body>
@@ -523,16 +525,34 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
    g.markers.forEach(m=>v?m.addTo(gl):m.remove());}
  function buildAll(){Object.keys(layers).forEach(k=>buildLayer(k));
    Object.values(G).forEach(g=>g.markers.forEach(m=>m.remove()));G={};KEYS.forEach(k=>G[k]=conv(k));}
+ // Cuadrícula: cuadrados del tamaño de la barra de escala, anclados en el centro de Ámsterdam
+ const scaleM=()=>{const el=glEl&&glEl.querySelector('.maplibregl-ctrl-scale');if(!el)return 0;const s=el.textContent;return parseFloat(s)*(/km/.test(s)?1000:1)||0;};
+ function drawGrid(){if(!gl||!gl.getSource('grid'))return;const fc={type:'FeatureCollection',features:[]};
+   if(document.getElementById('t-grid').getAttribute('aria-pressed')==='true'){const m=scaleM();if(m){const b=gl.getBounds(),pw=(b.getEast()-b.getWest())*.1,ph=(b.getNorth()-b.getSouth())*.1;
+     const S=b.getSouth()-ph,N=b.getNorth()+ph,W=b.getWest()-pw,E=b.getEast()+pw,c=gl.getCenter().lat,dl=m/110574,dg=m/(111320*Math.cos(c*Math.PI/180)),o=[52.3728,4.8936];let n=0;
+     for(let la=o[0]+Math.floor((S-o[0])/dl)*dl;la<=N&&n<200;la+=dl,n++)fc.features.push({type:'Feature',geometry:{type:'LineString',coordinates:[[W,la],[E,la]]},properties:{}});
+     for(let lo=o[1]+Math.floor((W-o[1])/dg)*dg;lo<=E&&n<400;lo+=dg,n++)fc.features.push({type:'Feature',geometry:{type:'LineString',coordinates:[[lo,S],[lo,N]]},properties:{}});}}
+   gl.getSource('grid').setData(fc);}
+ function addGrid(){if(gl.getLayer('grid'))gl.removeLayer('grid');if(gl.getSource('grid'))gl.removeSource('grid');
+   gl.addSource('grid',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+   gl.addLayer({id:'grid',type:'line',source:'grid',paint:{'line-color':getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()||'#333','line-width':1,'line-opacity':.13}},gl.getLayer('g-barr-f')?'g-barr-f':undefined);drawGrid();}
  function placeAll(){
    // Al cambiar los datos (p. ej. tema claro/oscuro) se recrean las capas desde cero
    KEYS.forEach(k=>{['-f','-l','-c',...Array.from({length:16},(_,i)=>'-d'+i)].forEach(s=>gl.getLayer('g-'+k+s)&&gl.removeLayer('g-'+k+s));gl.getSource('g-'+k)&&gl.removeSource('g-'+k);});
-   addAll();KEYS.forEach(setVis);}
+   addAll();KEYS.forEach(setVis);addGrid();}
 
  function init(){glEl=document.createElement('div');glEl.id='gl';glEl.hidden=true;document.getElementById('map').after(glEl);
    const c=map.getCenter();styleKey=isDark()?'dark':'light';
    gl=new maplibregl.Map({container:glEl,style:STY[styleKey],center:[c.lng,c.lat],zoom:map.getZoom()-1,maxZoom:19,attributionControl:{compact:true},fadeDuration:150});
    gl.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-left');
    gl.addControl(new maplibregl.ScaleControl({unit:'metric'}),'bottom-left');
+   // Escala pulsable (muestra/oculta la cuadrícula) y minutos andando, como en el plano dibujado
+   {const sc=glEl.querySelector('.maplibregl-ctrl-scale'),w=document.createElement('div');w.className='maplibregl-ctrl scale-walk';sc.after(w);
+    sc.classList.add('scale-toggle');sc.setAttribute('role','button');sc.tabIndex=0;sc.title='Mostrar u ocultar la cuadrícula';
+    const tg=()=>document.getElementById('t-grid').click();sc.addEventListener('click',tg);sc.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tg();}});
+    const upd=()=>{const m=scaleM();if(!m)return;const t=Math.round(m/83.3);w.textContent='(~'+(t<1?'1 min':t>=60?(Math.round(t/6)/10+' h').replace('.',','):t+' min')+' andando)';
+      sc.setAttribute('aria-pressed',document.getElementById('t-grid').getAttribute('aria-pressed'));};
+    gl.on('moveend',()=>setTimeout(()=>{upd();drawGrid();},0));setTimeout(upd,0);}
    buildAll();
    gl.on('style.load',placeAll);
    gl.on('error',e=>{if(styleKey==='dark'&&!gl.isStyleLoaded()&&/styles\/dark/.test(String(e&&e.error&&e.error.url||''))){styleKey='light';gl.setStyle(STY.light);}});
@@ -573,7 +593,7 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
  async function start(){try{await load();}catch(e){alertless('No se ha podido cargar el mapa. Se muestra el plano dibujado.');return;}
    init();const c=map.getCenter();glEl.hidden=false;wrap.classList.add('gl-on');gl.resize();gl.jumpTo({center:[c.lng,c.lat],zoom:map.getZoom()-1});on=true;}
  const alertless=m=>{let t=wrap.querySelector('.geo-toast');if(!t){t=document.createElement('div');t.setAttribute('role','status');wrap.appendChild(t);}t.className='geo-toast';t.textContent=m;setTimeout(()=>t.remove(),4000);};
- document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||!gl)return;const k=b.id.slice(2);if(G[k]){if(!isOn(k))closePop();setVis(k);}});
+ document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||!gl)return;const k=b.id.slice(2);if(k==='grid'){setTimeout(()=>{drawGrid();const sc=glEl.querySelector('.scale-toggle');if(sc)sc.setAttribute('aria-pressed',b.getAttribute('aria-pressed'));},0);return;}if(G[k]){if(!isOn(k))closePop();setVis(k);}});
  document.getElementById('fit').addEventListener('click',()=>{if(!on||!gl)return;const b=wide?all:city;
    gl.fitBounds([[b.getWest(),b.getSouth()],[b.getEast(),b.getNorth()]],{padding:30,duration:700});
    if(wide){const ap=D.mine.find(q=>q.k==='plane');const m=ap&&G.mine&&G.mine.markers.find(m=>{const l=m.getLngLat();return Math.abs(l.lat-ap.lat)<1e-6&&Math.abs(l.lng-ap.lng)<1e-6;});
