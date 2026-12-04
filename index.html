@@ -175,6 +175,31 @@ path.leaflet-interactive:focus{outline:none}
 @keyframes ping{from{transform:scale(.5);opacity:.8}to{transform:scale(1.4);opacity:0}}
 @media (max-width:640px){.lowz .ban small{display:none}.lowz .ban{padding:2px 8px}.lowz .ban b{font-size:12px}}
 @media (prefers-reduced-motion:reduce){.route-flow{animation:none}.wx-card{animation:none}.wave svg,.boat,.mill .blades,.me .dot::after,.locate.busy svg{animation:none}.compass .rose,.me .cone{transition:none}.me .smk circle,.me .emb,.me .glw{animation:none}.me .smk .s1{opacity:.6}}
+
+/* Mapa real (MapLibre GL) sobre el plano de Leaflet, que queda oculto como respaldo */
+#gl{position:absolute;inset:0;z-index:1;background:var(--land)}
+#gl[hidden]{display:none!important}
+.gl-on #map{visibility:hidden}
+.gl-on .note{display:none}
+#gl .maplibregl-popup{max-width:none!important;z-index:5000}
+#gl .maplibregl-popup-content{background:var(--panel);color:var(--fg);border-radius:12px;padding:0;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#gl .pb .maplibregl-popup-content{box-shadow:0 0 0 3px var(--pb),0 4px 16px rgba(0,0,0,.25)}
+#gl .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,#gl .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,#gl .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--panel)}
+#gl .maplibregl-popup-anchor-top .maplibregl-popup-tip,#gl .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,#gl .maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--panel)}
+#gl .maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--panel)}
+#gl .maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--panel)}
+#gl .maplibregl-popup-close-button{top:4px;right:5px;width:30px;height:30px;font:400 26px/28px var(--sans);color:var(--muted);border-radius:8px}
+#gl .maplibregl-popup-content .leaflet-popup-content{margin:8px 10px}
+#gl .maplibregl-popup-content .leaflet-popup-content .t{padding-right:30px}
+#gl .maplibregl-popup-content .leaflet-popup-content b:first-child{padding-right:30px}
+#gl .gl-tip .maplibregl-popup-content{padding:4px 8px;font:600 12px var(--sans);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+#gl .gl-tip .maplibregl-popup-tip{display:none}
+#gl .gl-mk{cursor:pointer}
+#gl .gl-mk.ni{cursor:default;pointer-events:none}
+#gl .gl-mk .leaflet-tooltip{position:absolute;pointer-events:none}
+#gl.lowz2 .rld-lbl{display:none}
+#gl .maplibregl-ctrl-group{background:var(--panel)}
+#gl .maplibregl-ctrl-attrib{font-size:10.5px}
 </style>
 </head>
 <body>
@@ -406,6 +431,151 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
   const m=from.distanceTo(to)*1.3;if(m<40)return;const min=Math.round(m/83.3);
   const txt=min<1?'A menos de 1 min':min<60?`A ${min} min`:`A ${Math.floor(min/60)} h ${min%60?min%60+' min':''}`.trim();
   const d=document.createElement('div');d.className='walk';d.innerHTML=`<span aria-hidden="true">🚶</span> ${txt} andando ${who}`;c.append(d);});}
+</script>
+<script>
+// Mapa real vectorial (MapLibre GL + OpenFreeMap, sin API key). Si no carga, se queda el plano dibujado (Leaflet).
+// Los puntos, capas y popups se copian de las capas de Leaflet, así que siempre son los mismos.
+{const ML='https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl';
+ const STY={light:'https://tiles.openfreemap.org/styles/liberty',dark:'https://tiles.openfreemap.org/styles/dark'};
+ const wrap=document.querySelector('.wrap');
+ const KEYS=['barr',...Object.keys(layers)];
+ const HOME=(()=>{const h=D.mine.find(q=>q.k==='home');return L.latLng(h.lat,h.lng);})();
+ let gl=null,glEl=null,on=false,loading=null,G={},curPop=null,tipP=null,meMk=null,styleKey='';
+ const isDark=()=>{const t=document.documentElement.dataset.theme;return t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);};
+ const load=()=>loading||(loading=new Promise((res,rej)=>{const l=document.createElement('link');l.rel='stylesheet';l.href=ML+'.css';document.head.appendChild(l);
+   const s=document.createElement('script');s.src=ML+'.js';s.onload=res;s.onerror=()=>{loading=null;s.remove();rej();};document.head.appendChild(s);}));
+ const grp=k=>k==='barr'?barr:layers[k];
+ const isOn=k=>k==='barr'||document.getElementById('t-'+k)?.getAttribute('aria-pressed')==='true';
+ const ll2=l=>[l.lng,l.lat];
+ const ring=a=>{const r=a.map(ll2);if(r.length&&(r[0][0]!==r[r.length-1][0]||r[0][1]!==r[r.length-1][1]))r.push(r[0]);return r;};
+ const str=c=>typeof c==='function'?'':c instanceof HTMLElement?c.outerHTML:String(c??'');
+ const txt=h=>{const d=document.createElement('div');d.innerHTML=h;return d.textContent.trim();};
+
+ // Popup con el mismo contenido y extras que en Leaflet (borde de color, icono de la capa, minutos andando)
+ function openPop(lngLat,P,k,off){if(!P.popup)return;closePop();
+   const box=document.createElement('div');box.className='leaflet-popup-content';box.innerHTML=P.popup;
+   const c0=k&&k!=='barr'?'var(--'+(k==='route'?'routes':k)+')':null;
+   if(c0){const t=box.querySelector('.t'),ic=document.querySelector('#t-'+k+' .ci');if(t&&ic){const sp=document.createElement('span');sp.className='ti';sp.setAttribute('aria-hidden','true');sp.innerHTML=ic.innerHTML;t.prepend(sp);}}
+   if(!P.line){const to=L.latLng(lngLat[1],lngLat[0]);let from=HOME,who='desde casa';
+     if(window.myPos){const me=L.latLng(window.myPos);if(me.distanceTo(HOME)<30000){from=me;who='desde tu posición';}}
+     const m=from.distanceTo(to)*1.3;if(m>=40){const min=Math.round(m/83.3);
+       const t=min<1?'A menos de 1 min':min<60?`A ${min} min`:`A ${Math.floor(min/60)} h ${min%60?min%60+' min':''}`.trim();
+       const d=document.createElement('div');d.className='walk';d.innerHTML=`<span aria-hidden="true">🚶</span> ${t} andando ${who}`;box.append(d);}}
+   curPop=new maplibregl.Popup({offset:off??10,maxWidth:(Math.min(P.mw||300,innerWidth*.8)+20)+'px',closeOnClick:false,focusAfterOpen:false,anchor:'bottom',className:c0?'pb':''})
+     .setLngLat(lngLat).setDOMContent(box).addTo(gl);
+   if(c0)curPop.getElement().style.setProperty('--pb',c0);
+   {const pe=curPop.getElement();requestAnimationFrame(()=>{if(!pe.isConnected)return;const r=pe.getBoundingClientRect(),c=glEl.getBoundingClientRect(),m=10;
+     const dx=r.left<c.left+m?r.left-c.left-m:r.right>c.right-m?r.right-c.right+m:0,dy=r.top<c.top+m?r.top-c.top-m:0;if(dx||dy)gl.panBy([dx,dy],{duration:300});chkUnder();});curPop.on('close',()=>{curPop=null;clrUnder();});}
+   const ch=document.getElementById('chips');if(ch&&ch.classList.contains('open'))document.getElementById('layers-btn').click();}
+ const SEL='.compass,.locate,.wx-btn,.fit,.geo-toast,.maplibregl-ctrl-top-left,.maplibregl-ctrl-bottom-left';let uRaf=0;
+ const clrUnder=()=>document.querySelectorAll('.under-pop').forEach(e=>e.classList.remove('under-pop'));
+ const chkUnder=()=>{cancelAnimationFrame(uRaf);uRaf=requestAnimationFrame(()=>{clrUnder();const pe=curPop&&curPop.getElement();if(!pe||!pe.isConnected)return;const a=pe.getBoundingClientRect();
+   document.querySelectorAll(SEL).forEach(e=>{const b=e.getBoundingClientRect();if(b.width&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)e.classList.add('under-pop');});});};
+ function closePop(){if(curPop){curPop.remove();curPop=null;}if(tipP){tipP.remove();tipP=null;}clrUnder();}
+
+ // Marcador HTML (pines, taxis, paradas, banderines de barrio…) a partir del divIcon de Leaflet
+ function mk(l,P,tt,k){const o=l.options.icon.options,sz=o.iconSize?L.point(o.iconSize):null,an=o.iconAnchor?L.point(o.iconAnchor):sz?sz.divideBy(2):L.point(0,0);
+   const el=document.createElement('div');el.className='gl-mk '+(o.className||'');el.innerHTML=o.html||'';
+   if(sz){el.style.width=sz.x+'px';el.style.height=sz.y+'px';}
+   el.style.zIndex=String(1000+(l.options.zIndexOffset||0));
+   if(!P.popup)el.classList.add('ni');
+   const t=P.tip||l.options.title;if(t)el.title=txt(t);
+   if(tt&&tt.options.permanent){const dir=tt.options.direction||'right',off=L.point(tt.options.offset||[0,0]),s=document.createElement('div');
+     s.className='leaflet-tooltip '+(tt.options.className||'');s.innerHTML=str(tt.getContent());
+     s.style.left=(an.x+off.x+(dir==='left'?-6:6))+'px';s.style.top=(an.y+off.y)+'px';s.style.transform=dir==='left'?'translate(-100%,-50%)':'translate(0,-50%)';el.appendChild(s);}
+   const pa=o.popupAnchor?L.point(o.popupAnchor):L.point(0,-an.y);
+   const m=new maplibregl.Marker({element:el,anchor:'top-left',offset:[-an.x,-an.y]}).setLngLat(ll2(l.getLatLng()));
+   el.addEventListener('click',e=>{if(!P.popup)return;e.stopPropagation();openPop(m.getLngLat().toArray(),P,k,[pa.x,pa.y+4]);});
+   m._P=P;return m;}
+
+ function conv(k){const g={markers:[],feats:[],dash:[]};
+   const walk=grp0=>grp0.eachLayer(l=>{
+     if(l instanceof L.LayerGroup)return walk(l);
+     const pp=l.getPopup&&l.getPopup(),tt=l.getTooltip&&l.getTooltip();
+     const P={popup:pp?str(pp.getContent()):'',mw:pp?pp.options.maxWidth:300,tip:tt&&!tt.options.permanent?txt(str(tt.getContent())):''};
+     if(l instanceof L.Marker){g.markers.push(mk(l,P,tt,k));return;}
+     const o=l.options;
+     if(l instanceof L.CircleMarker){g.feats.push({type:'Feature',geometry:{type:'Point',coordinates:ll2(l.getLatLng())},
+       properties:{...P,r:o.radius,fc:o.fillColor||o.color,fo:o.fillOpacity??.2,sc:o.stroke===false?'rgba(0,0,0,0)':o.color,sw:o.stroke===false?0:o.weight}});return;}
+     if(l instanceof L.Polyline){const poly=l instanceof L.Polygon;let a=l.getLatLngs(),geom;
+       if(poly){if(L.LineUtil.isFlat(a))a=[a];geom=L.LineUtil.isFlat(a[0])?{type:'Polygon',coordinates:a.map(ring)}:{type:'MultiPolygon',coordinates:a.map(p=>p.map(ring))};}
+       else geom=L.LineUtil.isFlat(a)?{type:'LineString',coordinates:a.map(ll2)}:{type:'MultiLineString',coordinates:a.map(x=>x.map(ll2))};
+       let dk=-1;if(o.dashArray){const w=o.weight||3,arr=String(o.dashArray).split(/[ ,]+/).map(Number).filter(n=>n>=0).map(n=>Math.max(n/w,.1)),key=arr.join(',');
+         dk=g.dash.indexOf(key);if(dk<0){g.dash.push(key);dk=g.dash.length-1;}}
+       g.feats.push({type:'Feature',geometry:geom,properties:{...P,line:1,c:o.color,w:o.weight,o:o.stroke===false?0:(o.opacity??1),dk,f:poly&&o.fill!==false?1:0,fc:o.fillColor||o.color,fo:(o.fillOpacity??.2)*(k==='barr'?.5:1)}});}});
+   walk(grp(k));return g;}
+
+ const lids=k=>{const g=G[k];return g?['g-'+k+'-f','g-'+k+'-l',...g.dash.map((_,i)=>'g-'+k+'-d'+i),'g-'+k+'-c']:[];};
+ const allIds=()=>KEYS.flatMap(k=>isOn(k)?lids(k):[]).filter(id=>gl.getLayer(id));
+ function addAll(){KEYS.forEach(k=>{const g=G[k];if(!g)return;const src='g-'+k,fc={type:'FeatureCollection',features:g.feats},vis=isOn(k)?'visible':'none';
+   if(gl.getSource(src)){gl.getSource(src).setData(fc);return;}
+   gl.addSource(src,{type:'geojson',data:fc});
+   const lay={'line-cap':'round','line-join':'round',visibility:vis},lp={'line-color':['get','c'],'line-width':['get','w'],'line-opacity':['get','o']};
+   gl.addLayer({id:src+'-f',type:'fill',source:src,filter:['==',['get','f'],1],layout:{visibility:vis},paint:{'fill-color':['get','fc'],'fill-opacity':['get','fo']}});
+   gl.addLayer({id:src+'-l',type:'line',source:src,filter:['all',['==',['get','line'],1],['==',['get','dk'],-1]],layout:lay,paint:lp});
+   g.dash.forEach((d,i)=>gl.addLayer({id:src+'-d'+i,type:'line',source:src,filter:['==',['get','dk'],i],layout:{...lay,'line-cap':'butt'},paint:{...lp,'line-dasharray':d.split(',').map(Number)}}));
+   gl.addLayer({id:src+'-c',type:'circle',source:src,filter:['==',['geometry-type'],'Point'],layout:{visibility:vis},paint:{'circle-radius':['get','r'],'circle-color':['get','fc'],'circle-opacity':['get','fo'],'circle-stroke-color':['get','sc'],'circle-stroke-width':['get','sw']}});});}
+ function setVis(k){const g=G[k];if(!g||!gl)return;const v=isOn(k);
+   lids(k).forEach(id=>gl.getLayer(id)&&gl.setLayoutProperty(id,'visibility',v?'visible':'none'));
+   g.markers.forEach(m=>v?m.addTo(gl):m.remove());}
+ function buildAll(){Object.keys(layers).forEach(k=>buildLayer(k));
+   Object.values(G).forEach(g=>g.markers.forEach(m=>m.remove()));G={};KEYS.forEach(k=>G[k]=conv(k));}
+ function placeAll(){
+   // Al cambiar los datos (p. ej. tema claro/oscuro) se recrean las capas desde cero
+   KEYS.forEach(k=>{['-f','-l','-c',...Array.from({length:16},(_,i)=>'-d'+i)].forEach(s=>gl.getLayer('g-'+k+s)&&gl.removeLayer('g-'+k+s));gl.getSource('g-'+k)&&gl.removeSource('g-'+k);});
+   addAll();KEYS.forEach(setVis);}
+
+ function init(){glEl=document.createElement('div');glEl.id='gl';glEl.hidden=true;document.getElementById('map').after(glEl);
+   const c=map.getCenter();styleKey=isDark()?'dark':'light';
+   gl=new maplibregl.Map({container:glEl,style:STY[styleKey],center:[c.lng,c.lat],zoom:map.getZoom()-1,maxZoom:19,attributionControl:{compact:true},fadeDuration:150});
+   gl.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-left');
+   gl.addControl(new maplibregl.ScaleControl({unit:'metric'}),'bottom-left');
+   buildAll();
+   gl.on('style.load',placeAll);
+   gl.on('error',e=>{if(styleKey==='dark'&&!gl.isStyleLoaded()&&/styles\/dark/.test(String(e&&e.error&&e.error.url||''))){styleKey='light';gl.setStyle(STY.light);}});
+   const ids=()=>allIds();
+   gl.on('click',e=>{const tg=e.originalEvent&&e.originalEvent.target;if(tg&&tg.closest&&tg.closest('.gl-mk'))return;
+     const p=e.point,fs=gl.queryRenderedFeatures([[p.x-9,p.y-9],[p.x+9,p.y+9]],{layers:ids()}).filter(f=>f.properties.popup);
+     const ch=document.getElementById('chips');if(ch&&ch.classList.contains('open'))document.getElementById('layers-btn').click();
+     const wx=document.getElementById('wx');if(wx&&!wx.hidden)document.getElementById('wx-x').click();
+     if(!fs.length){closePop();return;}
+     fs.sort((a,b)=>(a.geometry.type==='Point'?0:1)-(b.geometry.type==='Point'?0:1));const f=fs[0],k=f.source.slice(2);
+     const at=f.geometry.type==='Point'?f.geometry.coordinates:e.lngLat.toArray();
+     openPop(at,{popup:f.properties.popup,mw:+f.properties.mw||300,line:f.geometry.type!=='Point'},k,f.geometry.type==='Point'?[0,-(+f.properties.r||6)-4]:8);});
+   gl.on('mousemove',e=>{const fs=gl.queryRenderedFeatures(e.point,{layers:ids()});const f=fs.find(x=>x.properties.popup||x.properties.tip);
+     gl.getCanvas().style.cursor=f&&f.properties.popup?'pointer':'';
+     const tip=f&&f.properties.tip;if(!tip||curPop){if(tipP){tipP.remove();tipP=null;}return;}
+     if(!tipP)tipP=new maplibregl.Popup({closeButton:false,closeOnClick:false,className:'gl-tip',offset:12,focusAfterOpen:false});
+     tipP.setLngLat(e.lngLat).setText(tip).addTo(gl);});
+   gl.on('move',()=>{if(curPop)chkUnder();});
+   {const z=()=>{const v=gl.getZoom();glEl.classList.toggle('lowz',v<13);glEl.classList.toggle('lowz2',v<13);};gl.on('zoom',z);z();}
+   gl.getCanvas().addEventListener('mouseleave',()=>{if(tipP){tipP.remove();tipP=null;}});
+   // Tu posición (la brújula sigue funcionando igual; aquí solo se dibuja el punto)
+   // Mismo icono que en el plano dibujado (el porro con humo y el cono de orientación), copiado del marcador de Leaflet
+   setInterval(()=>{if(!on||!gl)return;const p=window.myPos,lme=document.querySelector('#map .me');
+     if(p){if(!meMk){const el=document.createElement('div');el.className='me';el.innerHTML=lme?lme.innerHTML:'<div class="dot"></div>';
+         meMk=new maplibregl.Marker({element:el}).setLngLat([p[1],p[0]]).addTo(gl);el.style.zIndex='3000';
+         if(L.latLng(p).distanceTo([52.3728,4.8936])<30000)gl.flyTo({center:[p[1],p[0]],zoom:Math.max(gl.getZoom(),14)});}
+       else meMk.setLngLat([p[1],p[0]]);
+       const el=meMk.getElement();if(lme&&!el.querySelector('.cone')&&lme.querySelector('.cone'))el.innerHTML=lme.innerHTML;
+       const lc=lme&&lme.querySelector('.cone'),gc=el.querySelector('.cone');if(lc&&gc){gc.style.transform=lc.style.transform;gc.style.display=lc.style.display;}}
+     else if(meMk){meMk.remove();meMk=null;}},250);}
+
+ async function start(){try{await load();}catch(e){alertless('No se ha podido cargar el mapa. Se muestra el plano dibujado.');return;}
+   init();const c=map.getCenter();glEl.hidden=false;wrap.classList.add('gl-on');gl.resize();gl.jumpTo({center:[c.lng,c.lat],zoom:map.getZoom()-1});on=true;}
+ const alertless=m=>{let t=wrap.querySelector('.geo-toast');if(!t){t=document.createElement('div');t.setAttribute('role','status');wrap.appendChild(t);}t.className='geo-toast';t.textContent=m;setTimeout(()=>t.remove(),4000);};
+ document.getElementById('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b||!gl)return;const k=b.id.slice(2);if(G[k]){if(!isOn(k))closePop();setVis(k);}});
+ document.getElementById('fit').addEventListener('click',()=>{if(!on||!gl)return;const b=wide?all:city;
+   gl.fitBounds([[b.getWest(),b.getSouth()],[b.getEast(),b.getNorth()]],{padding:30,duration:700});
+   if(wide){const ap=D.mine.find(q=>q.k==='plane');const m=ap&&G.mine&&G.mine.markers.find(m=>{const l=m.getLngLat();return Math.abs(l.lat-ap.lat)<1e-6&&Math.abs(l.lng-ap.lng)<1e-6;});
+     if(m)setTimeout(()=>m.getElement().click(),750);}else closePop();});
+ // Cambio de tema claro/oscuro: se rehacen colores y estilo base
+ const retheme=()=>setTimeout(()=>{if(!gl)return;buildAll();const k=isDark()?'dark':'light';if(k!==styleKey){styleKey=k;gl.setStyle(STY[k]);}else placeAll();},0);
+ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',retheme);
+ new MutationObserver(retheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ start();
+}
+
 </script>
 
 </body>
