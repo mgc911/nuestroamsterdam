@@ -579,7 +579,8 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',retheme);
  new MutationObserver(retheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
  label();
- try{if(localStorage.getItem('mapMode')==='gl')setMode(true);}catch(e){}
+ {const q=new URLSearchParams(location.search).get('mapa');let pref=null;try{pref=localStorage.getItem('mapMode');}catch(e){}
+  if(q==='real'||(q!=='dibujado'&&pref==='gl'))setMode(true);}
 }
 
 </script>
