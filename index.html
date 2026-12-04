@@ -443,14 +443,16 @@ map.on('popupopen',e=>{const s=e.popup._source,el=e.popup.getElement();if(!el)re
 {const ML='https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl';
  const STY={light:'https://tiles.openfreemap.org/styles/liberty',dark:'https://tiles.openfreemap.org/styles/dark'};
  const wrap=document.querySelector('.wrap');
- const KEYS=['barr',...Object.keys(layers)];
+ const KEYS=['barr','deco',...Object.keys(layers)];
  const HOME=(()=>{const h=D.mine.find(q=>q.k==='home');return L.latLng(h.lat,h.lng);})();
  let gl=null,glEl=null,on=false,loading=null,G={},curPop=null,tipP=null,meMk=null,styleKey='';
  const isDark=()=>{const t=document.documentElement.dataset.theme;return t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);};
  const load=()=>loading||(loading=new Promise((res,rej)=>{const l=document.createElement('link');l.rel='stylesheet';l.href=ML+'.css';document.head.appendChild(l);
    const s=document.createElement('script');s.src=ML+'.js';s.onload=res;s.onerror=()=>{loading=null;s.remove();rej();};document.head.appendChild(s);}));
- const grp=k=>k==='barr'?barr:layers[k];
- const isOn=k=>k==='barr'||document.getElementById('t-'+k)?.getAttribute('aria-pressed')==='true';
+ // 'deco': molino, veleros, ferris y barcos-vivienda del plano dibujado (dibujo + zona pulsable con su popup)
+ const isDeco=l=>l instanceof L.Marker&&/(^| )(deco|mill-hit)( |$)/.test(l.options.icon&&l.options.icon.options.className||'');
+ const grp=k=>k==='barr'?barr:k==='deco'?{eachLayer:f=>base.eachLayer(l=>{if(isDeco(l))f(l);})}:layers[k];
+ const isOn=k=>k==='barr'||k==='deco'||document.getElementById('t-'+k)?.getAttribute('aria-pressed')==='true';
  const ll2=l=>[l.lng,l.lat];
  const ring=a=>{const r=a.map(ll2);if(r.length&&(r[0][0]!==r[r.length-1][0]||r[0][1]!==r[r.length-1][1]))r.push(r[0]);return r;};
  const str=c=>typeof c==='function'?'':c instanceof HTMLElement?c.outerHTML:String(c??'');
